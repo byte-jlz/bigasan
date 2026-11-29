@@ -1,8 +1,9 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient, FunctionsHttpError } from '@supabase/supabase-js';
 import { Platform } from 'react-native';
-import { deviceLabel, STORE_KEY } from './local';
-import type { AuditEvent, AuthBackend, Role, StoreDataBackend, User } from './types';
+import { defaultRices, emptyTables, tablesFromLegacy, upsertRow, type RowOf, type TableName, type Tables } from '../model';
+import { deviceLabel, LEGACY_STORE_KEY, readLocalTables, TABLES_KEY } from './local';
+import type { AuditEvent, AuthBackend, Role, StoreBackend, User } from './types';
 
 /**
  * Supabase backend: accounts, audit trail and shop records live in your Supabase project,
@@ -165,49 +166,168 @@ export const supabaseAuth: AuthBackend = {
   },
 };
 
-/**
- * Shop records. A copy is also kept on the phone so the store keeps working offline;
- * anything saved offline is sent to Supabase the next time there's internet.
- */
-const DIRTY_KEY = 'bigasan:data:unsynced';
+/* ------------------------------------------------------------------ */
+/* Shop records: one row per item, live updates, offline queue         */
+/* ------------------------------------------------------------------ */
 
-async function pushRemote(data: unknown): Promise<boolean> {
-  const { data: s } = await supabase.auth.getSession();
-  const { error } = await supabase
-    .from('store_data')
-    .upsert({ id: 1, data, updated_at: new Date().toISOString(), updated_by: s.session?.user.id ?? null });
-  return !error;
+const DB_TABLE: Record<TableName, string> = { rices: 'rices', customers: 'customers', txns: 'txns', moves: 'stock_moves' };
+const QUEUE_KEY = 'bigasan:queue:v2';
+type QueueItem = { table: TableName; row: RowOf<TableName> };
+
+const num = (v: unknown) => (v === null || v === undefined ? undefined : Number(v));
+const opt = <T,>(v: T | null | undefined) => (v === null ? undefined : v);
+
+// App row (camelCase) → database row (snake_case)
+function toDb(table: TableName, r: any): Record<string, unknown> {
+  switch (table) {
+    case 'rices':
+      return { id: r.id, name: r.name, cash_price: r.cashPrice, utang_price: r.utangPrice, sack_kg: r.sackKg, archived: !!r.archived, updated_at: r.updatedAt };
+    case 'customers':
+      return { id: r.id, name: r.name, phone: r.phone ?? null, address: r.address ?? null, reminder: r.reminder ?? null, archived: !!r.archived, created_at: r.createdAt, updated_at: r.updatedAt };
+    case 'txns':
+      return {
+        id: r.id, kind: r.kind, date: r.date, amount: r.amount, paid_with: r.paidWith, customer_id: r.customerId ?? null,
+        rice_id: r.riceId ?? null, rice_name: r.riceName ?? null, kg: r.kg ?? null, price_per_kg: r.pricePerKg ?? null,
+        cash_received: r.cashReceived ?? null, note: r.note ?? null, deleted: !!r.deleted, updated_at: r.updatedAt,
+      };
+    case 'moves':
+      return { id: r.id, rice_id: r.riceId, kg: r.kg, kind: r.kind, at: r.at };
+  }
 }
 
-export const supabaseStoreData: StoreDataBackend = {
-  async load<T>() {
-    const rawLocal = await AsyncStorage.getItem(STORE_KEY);
-    const local = rawLocal ? (JSON.parse(rawLocal) as T) : null;
-    const unsynced = (await AsyncStorage.getItem(DIRTY_KEY)) === '1';
+// Database row → app row
+function fromDb(table: TableName, d: any): any {
+  switch (table) {
+    case 'rices':
+      return { id: d.id, name: d.name, cashPrice: Number(d.cash_price), utangPrice: Number(d.utang_price), sackKg: Number(d.sack_kg), archived: d.archived, updatedAt: d.updated_at };
+    case 'customers':
+      return { id: d.id, name: d.name, phone: opt(d.phone), address: opt(d.address), reminder: opt(d.reminder), archived: d.archived, createdAt: d.created_at, updatedAt: d.updated_at };
+    case 'txns':
+      return {
+        id: d.id, kind: d.kind, date: d.date, amount: Number(d.amount), paidWith: d.paid_with, customerId: opt(d.customer_id),
+        riceId: opt(d.rice_id), riceName: opt(d.rice_name), kg: num(d.kg), pricePerKg: num(d.price_per_kg),
+        cashReceived: num(d.cash_received), note: opt(d.note), deleted: d.deleted, updatedAt: d.updated_at,
+      };
+    case 'moves':
+      return { id: d.id, riceId: d.rice_id, kg: Number(d.kg), kind: d.kind, at: d.at };
+  }
+}
 
-    if (unsynced && local) {
-      // Changes made while offline win; try to send them now
-      if (await pushRemote(local)) await AsyncStorage.removeItem(DIRTY_KEY);
-      return local;
-    }
+async function readQueue(): Promise<QueueItem[]> {
+  try {
+    return JSON.parse((await AsyncStorage.getItem(QUEUE_KEY)) ?? '[]');
+  } catch {
+    return [];
+  }
+}
 
-    const { data, error } = await supabase.from('store_data').select('data').eq('id', 1).maybeSingle();
-    if (error) {
-      if (local) return local; // offline: use the phone copy
-      throw new Error('Could not load your records. Check your internet connection.');
+let flushing: Promise<void> | null = null;
+
+/** Send waiting changes to Supabase, oldest first. Stops at the first failure (e.g. offline). */
+function flushQueue(): Promise<void> {
+  if (flushing) return flushing;
+  flushing = (async () => {
+    let queue = await readQueue();
+    while (queue.length) {
+      const item = queue[0];
+      const { error } = await supabase.from(DB_TABLE[item.table]).upsert(toDb(item.table, item.row));
+      // No error code = couldn't reach the server → try again later.
+      // An error code = the database refused this row (it will never succeed) → skip it so others still upload.
+      if (error && !error.code) break;
+      if (error) console.warn('Bigasan: a change was refused by the database and skipped', item.table, error.message);
+      // Re-read in case new changes were queued meanwhile, then drop the one just sent
+      const latest = await readQueue();
+      queue = latest.filter((q, i) => !(i === 0 && q.row.id === item.row.id && q.table === item.table));
+      await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
     }
-    if (data?.data && Object.keys(data.data).length > 0) {
-      await AsyncStorage.setItem(STORE_KEY, JSON.stringify(data.data));
-      return data.data as T;
+  })().finally(() => {
+    flushing = null;
+  });
+  return flushing;
+}
+
+/** Apply waiting (not yet uploaded) changes on top of what came from the server */
+function withQueue(tables: Tables, queue: QueueItem[]): Tables {
+  const t = { ...tables };
+  for (const q of queue) (t as any)[q.table] = upsertRow((t as any)[q.table], q.row);
+  return t;
+}
+
+async function fetchAll(): Promise<Tables | null> {
+  const names = Object.keys(DB_TABLE) as TableName[];
+  const results = await Promise.all(names.map((n) => supabase.from(DB_TABLE[n]).select('*').limit(100000)));
+  if (results.some((r) => r.error)) return null;
+  const t = emptyTables();
+  names.forEach((n, i) => ((t as any)[n] = (results[i].data ?? []).map((d) => fromDb(n, d))));
+  return t;
+}
+
+/** First time on live sync: move records from the old one-document format into rows. */
+async function migrateLegacy(): Promise<Tables> {
+  // Prefer the old Supabase document; fall back to what's on this phone
+  let legacy: Tables | null = null;
+  const { data } = await supabase.from('store_data').select('data').eq('id', 1).maybeSingle();
+  if (data?.data) legacy = tablesFromLegacy(data.data);
+  if (!legacy) {
+    const raw = await AsyncStorage.getItem(LEGACY_STORE_KEY);
+    legacy = raw ? tablesFromLegacy(JSON.parse(raw)) : null;
+  }
+  const tables = legacy ?? { ...emptyTables(), rices: defaultRices() };
+  const items: QueueItem[] = (Object.keys(DB_TABLE) as TableName[]).flatMap((n) => (tables[n] as RowOf<TableName>[]).map((row) => ({ table: n, row })));
+  await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify([...(await readQueue()), ...items]));
+  await flushQueue();
+  return tables;
+}
+
+export const supabaseStore: StoreBackend = {
+  async load() {
+    await flushQueue();
+    const remote = await fetchAll();
+    const queue = await readQueue();
+    if (remote) {
+      const isEmpty = !remote.rices.length && !remote.customers.length && !remote.txns.length && !remote.moves.length;
+      if (isEmpty && !queue.length) return migrateLegacy();
+      return withQueue(remote, queue);
     }
-    // Nothing in Supabase yet: upload what's already on this phone (first switch to the database)
-    if (local) await pushRemote(local);
-    return local;
+    // Offline: open with this phone's copy plus anything waiting to upload
+    const cached = await readLocalTables();
+    if (cached) return withQueue(cached, queue);
+    throw new Error('Could not load your records. Check your internet connection.');
   },
 
-  async save<T>(data: T) {
-    await AsyncStorage.setItem(STORE_KEY, JSON.stringify(data));
-    await AsyncStorage.setItem(DIRTY_KEY, '1');
-    if (await pushRemote(data)) await AsyncStorage.removeItem(DIRTY_KEY);
+  async write(table, row) {
+    const queue = await readQueue();
+    queue.push({ table, row });
+    await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
+    flushQueue().catch(() => {});
+  },
+
+  async cache(tables) {
+    await AsyncStorage.setItem(TABLES_KEY, JSON.stringify(tables));
+  },
+
+  subscribe(onRow, onReconnect) {
+    let firstJoin = true;
+    const channel = supabase.channel('bigasan-store');
+    (Object.keys(DB_TABLE) as TableName[]).forEach((name) => {
+      channel.on('postgres_changes' as any, { event: '*', schema: 'public', table: DB_TABLE[name] }, (payload: any) => {
+        if (payload.new && payload.new.id) onRow(name, fromDb(name, payload.new));
+      });
+    });
+    channel.subscribe((status: string) => {
+      if (status === 'SUBSCRIBED') {
+        // After a dropped connection, reload so nothing missed while offline is lost
+        if (!firstJoin) onReconnect();
+        firstJoin = false;
+        flushQueue().catch(() => {});
+      }
+    });
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  },
+
+  async pendingCount() {
+    return (await readQueue()).length;
   },
 };

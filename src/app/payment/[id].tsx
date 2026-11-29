@@ -4,7 +4,6 @@ import { ScrollView, Text, TextInput, View } from 'react-native';
 import { showAlert } from '@/lib/dialog';
 import { Avatar, Button, Card, Chip, Field, Segmented, SectionLabel } from '@/components/ui';
 import { parseAmount, peso, pesoShort } from '@/lib/format';
-import { cancelReminder } from '@/lib/notify';
 import { PaidWith, useStore } from '@/lib/store';
 import { colors, isIOS } from '@/lib/theme';
 
@@ -27,7 +26,6 @@ export default function PaymentScreen() {
     addPayment({ customerId: c.id, amount: value, paidWith: method, note });
     // Fully paid → the due-date reminder is no longer needed
     if (remaining <= 0 && c.reminder) {
-      await cancelReminder(c.reminder.notificationId);
       updateCustomer(c.id, { reminder: undefined });
     }
     router.back();

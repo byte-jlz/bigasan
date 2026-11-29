@@ -26,6 +26,10 @@ What this sets up:
 - `audit_log` — the audit trail. Nobody can edit or delete entries, not even you from the app.
 - `store_data` — rice, customers, sales and utang. **Only Owner accounts can read or change it**; Developer accounts get nothing back.
 
+### Step 2b — Turn on live sync
+
+Still in **SQL Editor**: **New query**, paste everything from `supabase/002_live_sync.sql`, click **Run**. This stores each sale, payment, customer and rice as its own row and turns on live updates, so every signed-in phone and browser sees changes within a second or two.
+
 ## Step 3 — Add the "admin-users" server function
 
 This is what lets the Developer create users, reset passwords and disable accounts. It runs on Supabase's servers, so the secret key never goes into the app.
@@ -88,7 +92,7 @@ The first-time setup only works while no account with that role exists, so do bo
 ## Good to know
 
 - **Offline:** the phone keeps a copy of the store records. Sales made without internet are saved on the phone and sent to Supabase the next time it's online. Signing in needs internet.
-- **Two phones, one store:** both see the same records. If both are used at the exact same moment, the last one to save wins — fine for one store, but don't sell on two phones at once yet.
+- **Two phones, one store:** every owner phone and browser sees the same records, live. Sales and payments from different phones never overwrite each other, and stock is counted from deliveries minus kilos sold, so it stays right even when two phones sell at once.
 - **Going back to on-device only:** delete the `.env` file and restart. The app switches back automatically.
 
 ## If something goes wrong

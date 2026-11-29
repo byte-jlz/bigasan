@@ -23,3 +23,5 @@ export async function scheduleUtangReminder(_opts: {
 }
 
 export async function cancelReminder(_id?: string) {}
+
+export async function syncReminders(_list: unknown[]) {}

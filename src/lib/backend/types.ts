@@ -6,6 +6,8 @@
  * then switch the export in `index.ts`. The screens won't need changes.
  */
 
+import type { RowOf, TableName, Tables } from '../model';
+
 export type Role = 'owner' | 'developer';
 
 export type User = {
@@ -62,8 +64,18 @@ export interface AuthBackend {
   listAudit(): Promise<AuditEvent[]>;
 }
 
-/** Shop records (rice, customers, sales). Kept as one document for now. */
-export interface StoreDataBackend {
-  load<T>(): Promise<T | null>;
-  save<T>(data: T): Promise<void>;
+/**
+ * Shop records (rice, customers, sales, stock). One row per item.
+ * - load(): everything, plus any changes still waiting to upload (offline)
+ * - write(): save one row (queued and retried if offline)
+ * - cache(): keep a copy on this device so the app opens offline
+ * - subscribe(): live changes from other phones/browsers (Supabase only)
+ */
+export interface StoreBackend {
+  load(): Promise<Tables>;
+  write<T extends TableName>(table: T, row: RowOf<T>): Promise<void>;
+  cache(tables: Tables): Promise<void>;
+  subscribe(onRow: <T extends TableName>(table: T, row: RowOf<T>) => void, onReconnect: () => void): () => void;
+  /** Changes saved on this device that haven't reached the database yet */
+  pendingCount(): Promise<number>;
 }

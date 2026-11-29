@@ -1,92 +1,34 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { storeData } from './backend';
+import { AppState } from 'react-native';
+import { store } from './backend';
 import { startOfDay } from './format';
+import {
+  emptyTables,
+  newId as makeId,
+  upsertRow,
+  type CustomerRow,
+  type PaidWith,
+  type Reminder,
+  type RiceRow,
+  type RowOf,
+  type StockMoveRow,
+  type TableName,
+  type Tables,
+  type TxnRow,
+} from './model';
+import { syncReminders } from './notify';
 
-export type Rice = {
-  id: string;
-  name: string;
-  /** Price per kilo when paid in cash */
-  cashPrice: number;
-  /** Price per kilo when taken as utang (pay later) */
-  utangPrice: number;
-  stockKg: number;
-  sackKg: number;
-};
+export type { PaidWith, Reminder };
+export const newId = makeId;
 
-export type Reminder = {
-  dueDate: string; // ISO date (start of day)
-  daysBefore: number; // 0 = on the due date
-  hour: number;
-  minute: number;
-  notificationId?: string;
-};
-
-export type Customer = {
-  id: string;
-  name: string;
-  phone?: string;
-  address?: string;
-  reminder?: Reminder;
-  createdAt: string;
-};
-
-export type PaidWith = 'cash' | 'utang' | 'gcash' | 'other';
-
-export type Txn = {
-  id: string;
-  kind: 'sale' | 'payment';
-  date: string; // ISO
-  amount: number;
-  paidWith: PaidWith;
-  customerId?: string;
-  riceId?: string;
-  riceName?: string;
-  kg?: number;
-  pricePerKg?: number;
-  /** Cash handed over by the customer (cash sales), so the change can be looked up later */
-  cashReceived?: number;
-  note?: string;
-};
-
-type Data = {
-  rices: Rice[];
-  customers: Customer[];
-  txns: Txn[];
-};
-
-
-// Starting varieties — prices are only placeholders; edit them in the Stock tab.
-const DEFAULT_DATA: Data = {
-  rices: [
-    { id: 'r1', name: 'Sinandomeng', cashPrice: 52, utangPrice: 55, stockKg: 0, sackKg: 25 },
-    { id: 'r2', name: 'Dinorado', cashPrice: 57, utangPrice: 60, stockKg: 0, sackKg: 25 },
-    { id: 'r3', name: 'Jasmine', cashPrice: 58, utangPrice: 61, stockKg: 0, sackKg: 25 },
-    { id: 'r4', name: 'Brown rice', cashPrice: 65, utangPrice: 68, stockKg: 0, sackKg: 25 },
-  ],
-  customers: [],
-  txns: [],
-};
-
-/** Records saved by the first version had one price; use it for both cash and utang. */
-function upgradeRice(r: Rice & { pricePerKg?: number }): Rice {
-  const old = r.pricePerKg;
-  return {
-    id: r.id,
-    name: r.name,
-    cashPrice: r.cashPrice ?? old ?? 0,
-    utangPrice: r.utangPrice ?? r.cashPrice ?? old ?? 0,
-    stockKg: r.stockKg ?? 0,
-    sackKg: r.sackKg ?? 25,
-  };
-}
+/** A rice variety plus its current stock (deliveries − kilos sold). */
+export type Rice = RiceRow & { stockKg: number };
+export type Customer = CustomerRow;
+export type Txn = TxnRow;
 
 /** The price per kilo that applies to how the customer pays. */
-export function priceFor(r: Rice, paidWith: 'cash' | 'utang'): number {
+export function priceFor(r: Pick<RiceRow, 'cashPrice' | 'utangPrice'>, paidWith: 'cash' | 'utang'): number {
   return paidWith === 'utang' ? r.utangPrice : r.cashPrice;
-}
-
-export function newId(): string {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
 
 export type CustomerSummary = Customer & {
@@ -95,8 +37,13 @@ export type CustomerSummary = Customer & {
   lastActivity?: string;
 };
 
-type Store = Data & {
+type Store = {
   ready: boolean;
+  /** Changes saved on this device that are still waiting for internet */
+  pendingUploads: number;
+  rices: Rice[];
+  customers: Customer[];
+  txns: Txn[];
   addSale: (s: {
     riceId: string;
     kg: number;
@@ -120,193 +67,276 @@ type Store = Data & {
 };
 
 const Ctx = createContext<Store | null>(null);
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const nowISO = () => new Date().toISOString();
 
 /**
  * `enabled` is true only while an Owner is signed in. The provider is re-created for each
  * sign-in (see app/_layout.tsx), so records always come from the right account.
  */
 export function StoreProvider({ children, enabled = true }: { children: React.ReactNode; enabled?: boolean }) {
-  const [data, setData] = useState<Data>(DEFAULT_DATA);
+  const [tables, setTables] = useState<Tables>(emptyTables);
   const [ready, setReady] = useState(false);
+  const [pendingUploads, setPending] = useState(0);
   const loaded = useRef(false);
+  const tablesRef = useRef(tables);
+  tablesRef.current = tables;
 
-  // Load saved records once
+  const refreshPending = useCallback(() => {
+    store.pendingCount().then(setPending).catch(() => {});
+  }, []);
+
+  // Load everything from the database (or this device when offline)
+  const reload = useCallback(async () => {
+    try {
+      const t = await store.load();
+      setTables(t);
+      loaded.current = true;
+    } catch {
+      // keep what we have; the next reload will try again
+    } finally {
+      setReady(true);
+      refreshPending();
+    }
+  }, [refreshPending]);
+
   useEffect(() => {
     if (!enabled) {
       setReady(true);
       return;
     }
-    storeData
-      .load<Partial<Data>>()
-      .then((parsed) => {
-        if (parsed) {
-          setData({
-            rices: parsed.rices ? parsed.rices.map(upgradeRice) : DEFAULT_DATA.rices,
-            customers: parsed.customers ?? [],
-            txns: parsed.txns ?? [],
-          });
-        }
-        // Only allow saving after a successful load, so defaults never overwrite real records
-        loaded.current = true;
-      })
-      .catch(() => {})
-      .finally(() => setReady(true));
-  }, [enabled]);
+    reload();
 
-  // Save after every change
+    // Live: rows saved on other phones/browsers arrive here within a second or two
+    const unsubscribe = store.subscribe(
+      (table, row) => {
+        setTables((t) => ({ ...t, [table]: upsertRow(t[table] as RowOf<typeof table>[], row as any) }));
+      },
+      () => reload(),
+    );
+
+    // Safety net: refresh when the app comes back to the screen, and every minute
+    const appState = AppState.addEventListener('change', (s) => s === 'active' && reload());
+    const timer = setInterval(reload, 60_000);
+    return () => {
+      unsubscribe();
+      appState.remove();
+      clearInterval(timer);
+    };
+  }, [enabled, reload]);
+
+  // Keep a copy on this device so the app opens even without internet
   useEffect(() => {
     if (!loaded.current) return;
-    storeData.save(data).catch(() => {});
-  }, [data]);
+    store.cache(tables).catch(() => {});
+  }, [tables]);
 
-  const addCustomer = useCallback<Store['addCustomer']>((c) => {
-    const customer: Customer = {
-      id: newId(),
-      name: c.name.trim(),
-      phone: c.phone?.trim() || undefined,
-      address: c.address?.trim() || undefined,
-      createdAt: new Date().toISOString(),
-    };
-    setData((d) => ({ ...d, customers: [...d.customers, customer] }));
-    return customer;
-  }, []);
+  /** Save one row: show it right away here, then send it to the database. */
+  const commit = useCallback(
+    <T extends TableName>(table: T, row: RowOf<T>) => {
+      setTables((t) => ({ ...t, [table]: upsertRow(t[table] as RowOf<T>[], row) }));
+      store
+        .write(table, row)
+        .catch(() => {})
+        .finally(() => setTimeout(refreshPending, 1500));
+    },
+    [refreshPending],
+  );
 
-  const addSale = useCallback<Store['addSale']>((s) => {
-    const txn: Txn = {
-      id: newId(),
-      kind: 'sale',
-      date: new Date().toISOString(),
-      amount: 0,
-      paidWith: s.paidWith,
-      riceId: s.riceId,
-      kg: s.kg,
-      cashReceived: s.paidWith === 'cash' ? s.cashReceived : undefined,
-    };
-    setData((d) => {
-      let customers = d.customers;
-      let customerId = s.customerId;
-      const name = s.customerName?.trim();
-      if (!customerId && name) {
-        const existing = d.customers.find((c) => c.name.toLowerCase() === name.toLowerCase());
-        if (existing) customerId = existing.id;
-        else {
-          const c: Customer = { id: newId(), name, createdAt: new Date().toISOString() };
-          customers = [...customers, c];
-          customerId = c.id;
-        }
-      }
-      const rice = d.rices.find((r) => r.id === s.riceId);
-      const price = rice ? priceFor(rice, s.paidWith) : 0;
-      txn.customerId = customerId;
-      txn.riceName = rice?.name;
-      txn.pricePerKg = price; // keep the price used, so later price changes don't alter old records
-      txn.amount = Math.round(s.kg * price * 100) / 100;
-      return {
-        rices: d.rices.map((r) => (r.id === s.riceId ? { ...r, stockKg: r.stockKg - s.kg } : r)),
-        customers,
-        txns: [txn, ...d.txns],
-      };
-    });
-    return txn;
-  }, []);
+  // ---------- Derived lists (what the screens show) ----------
 
-  const addPayment = useCallback<Store['addPayment']>((p) => {
-    const txn: Txn = {
-      id: newId(),
-      kind: 'payment',
-      date: new Date().toISOString(),
-      amount: Math.round(p.amount * 100) / 100,
-      paidWith: p.paidWith,
-      customerId: p.customerId,
-      note: p.note?.trim() || undefined,
-    };
-    setData((d) => ({ ...d, txns: [txn, ...d.txns] }));
-  }, []);
+  const txns = useMemo(
+    () => tables.txns.filter((t) => !t.deleted).sort((a, b) => b.date.localeCompare(a.date)),
+    [tables.txns],
+  );
 
-  const addManualUtang = useCallback<Store['addManualUtang']>((p) => {
-    const txn: Txn = {
-      id: newId(),
-      kind: 'sale',
-      date: new Date().toISOString(),
-      amount: Math.round(p.amount * 100) / 100,
-      paidWith: 'utang',
-      customerId: p.customerId,
-      note: p.note?.trim() || 'Old balance',
-    };
-    setData((d) => ({ ...d, txns: [txn, ...d.txns] }));
-  }, []);
+  const rices = useMemo<Rice[]>(() => {
+    const stock = new Map<string, number>();
+    for (const m of tables.moves) stock.set(m.riceId, (stock.get(m.riceId) ?? 0) + m.kg);
+    for (const t of txns) if (t.kind === 'sale' && t.riceId && t.kg) stock.set(t.riceId, (stock.get(t.riceId) ?? 0) - t.kg);
+    return tables.rices
+      .filter((r) => !r.archived)
+      .map((r) => ({ ...r, stockKg: round2(stock.get(r.id) ?? 0) }));
+  }, [tables.rices, tables.moves, txns]);
 
-  const deleteTxn = useCallback((id: string) => {
-    setData((d) => {
-      const t = d.txns.find((x) => x.id === id);
-      if (!t) return d;
-      // Put the rice back in stock when a sale is removed
-      const rices =
-        t.kind === 'sale' && t.riceId && t.kg
-          ? d.rices.map((r) => (r.id === t.riceId ? { ...r, stockKg: r.stockKg + (t.kg ?? 0) } : r))
-          : d.rices;
-      return { ...d, rices, txns: d.txns.filter((x) => x.id !== id) };
-    });
-  }, []);
-
-  const updateCustomer = useCallback<Store['updateCustomer']>((id, patch) => {
-    setData((d) => ({
-      ...d,
-      customers: d.customers.map((c) => (c.id === id ? { ...c, ...patch } : c)),
-    }));
-  }, []);
-
-  // Sales history is kept so daily totals stay correct; only the customer card is removed.
-  const deleteCustomer = useCallback((id: string) => {
-    setData((d) => ({ ...d, customers: d.customers.filter((c) => c.id !== id) }));
-  }, []);
-
-  const saveRice = useCallback((r: Rice) => {
-    setData((d) => {
-      const exists = d.rices.some((x) => x.id === r.id);
-      return { ...d, rices: exists ? d.rices.map((x) => (x.id === r.id ? r : x)) : [...d.rices, r] };
-    });
-  }, []);
-
-  const deleteRice = useCallback((id: string) => {
-    setData((d) => ({ ...d, rices: d.rices.filter((r) => r.id !== id) }));
-  }, []);
-
-  const addStock = useCallback((riceId: string, kgToAdd: number) => {
-    setData((d) => ({
-      ...d,
-      rices: d.rices.map((r) => (r.id === riceId ? { ...r, stockKg: r.stockKg + kgToAdd } : r)),
-    }));
-  }, []);
+  const customers = useMemo(() => tables.customers.filter((c) => !c.archived), [tables.customers]);
 
   const balances = useMemo(() => {
     const map = new Map<string, number>();
-    for (const t of data.txns) {
+    for (const t of txns) {
       if (!t.customerId) continue;
       const prev = map.get(t.customerId) ?? 0;
       if (t.kind === 'sale' && t.paidWith === 'utang') map.set(t.customerId, prev + t.amount);
       if (t.kind === 'payment') map.set(t.customerId, prev - t.amount);
     }
     return map;
-  }, [data.txns]);
+  }, [txns]);
 
-  const balanceOf = useCallback((id: string) => Math.round((balances.get(id) ?? 0) * 100) / 100, [balances]);
+  const balanceOf = useCallback((id: string) => round2(balances.get(id) ?? 0), [balances]);
 
   const summaries = useMemo<CustomerSummary[]>(() => {
     const today = startOfDay(new Date()).getTime();
-    return data.customers
+    return customers
       .map((c) => {
-        const balance = Math.round((balances.get(c.id) ?? 0) * 100) / 100;
+        const balance = round2(balances.get(c.id) ?? 0);
         const due = c.reminder ? new Date(c.reminder.dueDate).getTime() : undefined;
-        const last = data.txns.find((t) => t.customerId === c.id)?.date;
+        const last = txns.find((t) => t.customerId === c.id)?.date;
         return { ...c, balance, overdue: balance > 0 && due !== undefined && due < today, lastActivity: last };
       })
       .sort((a, b) => Number(b.overdue) - Number(a.overdue) || b.balance - a.balance);
-  }, [data.customers, data.txns, balances]);
+  }, [customers, txns, balances]);
+
+  // Phone reminders: every owner phone schedules the due dates, even ones set on another phone
+  useEffect(() => {
+    if (!enabled || !loaded.current) return;
+    syncReminders(summaries.map((c) => ({ customerId: c.id, name: c.name, balance: c.balance, reminder: c.reminder }))).catch(() => {});
+  }, [enabled, summaries]);
+
+  // ---------- Actions ----------
+
+  const addCustomer = useCallback<Store['addCustomer']>(
+    (c) => {
+      const now = nowISO();
+      const customer: Customer = {
+        id: newId(),
+        name: c.name.trim(),
+        phone: c.phone?.trim() || undefined,
+        address: c.address?.trim() || undefined,
+        createdAt: now,
+        updatedAt: now,
+      };
+      commit('customers', customer);
+      return customer;
+    },
+    [commit],
+  );
+
+  const addSale = useCallback<Store['addSale']>(
+    (s) => {
+      const t = tablesRef.current;
+      let customerId = s.customerId;
+      const name = s.customerName?.trim();
+      if (!customerId && name) {
+        const existing = t.customers.find((c) => !c.archived && c.name.toLowerCase() === name.toLowerCase());
+        customerId = existing ? existing.id : addCustomer({ name }).id;
+      }
+      const rice = t.rices.find((r) => r.id === s.riceId);
+      const price = rice ? priceFor(rice, s.paidWith) : 0;
+      const now = nowISO();
+      const txn: Txn = {
+        id: newId(),
+        kind: 'sale',
+        date: now,
+        amount: round2(s.kg * price),
+        paidWith: s.paidWith,
+        riceId: s.riceId,
+        riceName: rice?.name,
+        kg: s.kg,
+        pricePerKg: price, // keep the price used, so later price changes don't alter old records
+        cashReceived: s.paidWith === 'cash' ? s.cashReceived : undefined,
+        customerId,
+        updatedAt: now,
+      };
+      commit('txns', txn);
+      return txn;
+    },
+    [commit, addCustomer],
+  );
+
+  const addPayment = useCallback<Store['addPayment']>(
+    (p) => {
+      const now = nowISO();
+      commit('txns', {
+        id: newId(),
+        kind: 'payment',
+        date: now,
+        amount: round2(p.amount),
+        paidWith: p.paidWith,
+        customerId: p.customerId,
+        note: p.note?.trim() || undefined,
+        updatedAt: now,
+      });
+    },
+    [commit],
+  );
+
+  const addManualUtang = useCallback<Store['addManualUtang']>(
+    (p) => {
+      const now = nowISO();
+      commit('txns', {
+        id: newId(),
+        kind: 'sale',
+        date: now,
+        amount: round2(p.amount),
+        paidWith: 'utang',
+        customerId: p.customerId,
+        note: p.note?.trim() || 'Old balance',
+        updatedAt: now,
+      });
+    },
+    [commit],
+  );
+
+  // Marked as deleted (not erased) so every phone gets the change; stock comes back automatically
+  const deleteTxn = useCallback(
+    (id: string) => {
+      const t = tablesRef.current.txns.find((x) => x.id === id);
+      if (t) commit('txns', { ...t, deleted: true, updatedAt: nowISO() });
+    },
+    [commit],
+  );
+
+  const updateCustomer = useCallback<Store['updateCustomer']>(
+    (id, patch) => {
+      const c = tablesRef.current.customers.find((x) => x.id === id);
+      if (c) commit('customers', { ...c, ...patch, updatedAt: nowISO() });
+    },
+    [commit],
+  );
+
+  // Sales history is kept so daily totals stay correct; only the customer card is hidden.
+  const deleteCustomer = useCallback(
+    (id: string) => {
+      const c = tablesRef.current.customers.find((x) => x.id === id);
+      if (c) commit('customers', { ...c, archived: true, reminder: undefined, updatedAt: nowISO() });
+    },
+    [commit],
+  );
+
+  const addStock = useCallback(
+    (riceId: string, kgToAdd: number) => {
+      const move: StockMoveRow = { id: newId(), riceId, kg: round2(kgToAdd), kind: 'restock', at: nowISO() };
+      commit('moves', move);
+    },
+    [commit],
+  );
+
+  const saveRice = useCallback(
+    (r: Rice) => {
+      const { stockKg, ...row } = r;
+      commit('rices', { ...row, archived: false, updatedAt: nowISO() });
+      // Typing a new stock number records the difference as a correction
+      const current = rices.find((x) => x.id === r.id)?.stockKg ?? 0;
+      const diff = round2(stockKg - current);
+      if (diff !== 0) commit('moves', { id: newId(), riceId: r.id, kg: diff, kind: 'adjust', at: nowISO() });
+    },
+    [commit, rices],
+  );
+
+  const deleteRice = useCallback(
+    (id: string) => {
+      const r = tablesRef.current.rices.find((x) => x.id === id);
+      if (r) commit('rices', { ...r, archived: true, updatedAt: nowISO() });
+    },
+    [commit],
+  );
 
   const value: Store = {
-    ...data,
     ready,
+    pendingUploads,
+    rices,
+    customers,
+    txns,
     addSale,
     addPayment,
     addManualUtang,

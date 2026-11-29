@@ -1,7 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
 import { Platform } from 'react-native';
-import type { AuditEvent, AuditKind, AuthBackend, Role, SignInResult, StoreDataBackend, User } from './types';
+import { defaultRices, emptyTables, tablesFromLegacy, type Tables } from '../model';
+import type { AuditEvent, AuditKind, AuthBackend, Role, SignInResult, StoreBackend, User } from './types';
 
 /**
  * Local backend: everything is saved on this device (phone storage, or the
@@ -12,7 +13,10 @@ import type { AuditEvent, AuditKind, AuthBackend, Role, SignInResult, StoreDataB
 const USERS_KEY = 'bigasan:users:v1';
 const SESSION_KEY = 'bigasan:session:v1';
 const AUDIT_KEY = 'bigasan:audit:v1';
-export const STORE_KEY = 'bigasan:data:v1';
+/** Old one-document format (before live sync) */
+export const LEGACY_STORE_KEY = 'bigasan:data:v1';
+/** Row tables, kept on this device */
+export const TABLES_KEY = 'bigasan:tables:v2';
 const MAX_AUDIT = 2000;
 
 type StoredUser = User & { salt: string; passwordHash: string };
@@ -238,11 +242,28 @@ export const localAuth: AuthBackend = {
   },
 };
 
-export const localStoreData: StoreDataBackend = {
-  async load<T>() {
-    return readJSON<T | null>(STORE_KEY, null);
+/** Read this device's tables; upgrade the old format the first time. */
+export async function readLocalTables(): Promise<Tables | null> {
+  const t = await readJSON<Tables | null>(TABLES_KEY, null);
+  if (t) return { ...emptyTables(), ...t };
+  const legacy = tablesFromLegacy(await readJSON(LEGACY_STORE_KEY, null));
+  return legacy;
+}
+
+export const localStore: StoreBackend = {
+  async load() {
+    return (await readLocalTables()) ?? { ...emptyTables(), rices: defaultRices() };
   },
-  async save<T>(data: T) {
-    await writeJSON(STORE_KEY, data);
+  async write() {
+    // Saved together by cache() — there's no server in local mode
+  },
+  async cache(tables) {
+    await writeJSON(TABLES_KEY, tables);
+  },
+  subscribe() {
+    return () => {};
+  },
+  async pendingCount() {
+    return 0;
   },
 };

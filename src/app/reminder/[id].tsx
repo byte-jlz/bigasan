@@ -6,7 +6,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { showAlert } from '@/lib/dialog';
 import { Avatar, Button, Card, Chip, SectionLabel } from '@/components/ui';
 import { addDays, dayDate, peso, startOfDay, timeLabel } from '@/lib/format';
-import { cancelReminder, ensureNotificationPermission, reminderMoment, scheduleUtangReminder } from '@/lib/notify';
+import { ensureNotificationPermission, reminderMoment } from '@/lib/notify';
 import { useStore } from '@/lib/store';
 import { colors, isIOS, isWeb, radius } from '@/lib/theme';
 import { toDateValue, toTimeValue, WebDateInput } from '@/components/web-date-input';
@@ -59,20 +59,9 @@ export default function ReminderScreen() {
   const save = async () => {
     setSaving(true);
     try {
-      await cancelReminder(c.reminder?.notificationId);
-      let notificationId: string | undefined;
-      const allowed = await ensureNotificationPermission();
-      if (allowed) {
-        notificationId = await scheduleUtangReminder({
-          customerName: c.name,
-          balance: c.balance,
-          when: fireAt,
-          dueLabel: daysBefore === 0 ? 'today' : `on ${dayDate(due)}`,
-        });
-      }
-      updateCustomer(c.id, {
-        reminder: { dueDate: startOfDay(due).toISOString(), daysBefore, hour, minute, notificationId },
-      });
+      // The due date is shared with every owner device; each phone schedules its own notification
+      const allowed = isWeb ? false : await ensureNotificationPermission();
+      updateCustomer(c.id, { reminder: { dueDate: startOfDay(due).toISOString(), daysBefore, hour, minute } });
       if (isWeb) {
         showAlert('Due date saved', 'The web app can’t send phone reminders. When the due date passes, this customer turns red as overdue in the Utang list.');
       } else if (!allowed) {
@@ -85,7 +74,6 @@ export default function ReminderScreen() {
   };
 
   const clear = async () => {
-    await cancelReminder(c.reminder?.notificationId);
     updateCustomer(c.id, { reminder: undefined });
     router.back();
   };

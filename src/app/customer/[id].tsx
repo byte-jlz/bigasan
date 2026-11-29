@@ -5,7 +5,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { showAlert } from '@/lib/dialog';
 import { Avatar, Button, Card, Empty, Field, styles as ui } from '@/components/ui';
 import { dayDate, kg, peso, pesoShort, relativeDate, timeLabel } from '@/lib/format';
-import { cancelReminder, reminderMoment } from '@/lib/notify';
+import { reminderMoment } from '@/lib/notify';
 import { Txn, useStore } from '@/lib/store';
 import { colors, isIOS, radius } from '@/lib/theme';
 
@@ -50,8 +50,7 @@ export default function CustomerScreen() {
       {
         text: 'Remove',
         style: 'destructive',
-        onPress: async () => {
-          await cancelReminder(c.reminder?.notificationId);
+        onPress: () => {
           deleteCustomer(c.id);
           router.back();
         },

@@ -28,7 +28,7 @@ export default function RiceEditor() {
     // Left blank → utang uses the cash price
     const utang = isNaN(utangRaw) || utangRaw <= 0 ? cash : utangRaw;
     if (isNaN(sk) || sk <= 0) return showAlert('Sack size needed', 'How many kilos are in one sack?');
-    saveRice({ id: existing?.id ?? newId(), name: name.trim(), cashPrice: cash, utangPrice: utang, stockKg: isNaN(st) ? 0 : st, sackKg: sk });
+    saveRice({ id: existing?.id ?? newId(), name: name.trim(), cashPrice: cash, utangPrice: utang, updatedAt: new Date().toISOString(), stockKg: isNaN(st) ? 0 : st, sackKg: sk });
     router.back();
   };
 

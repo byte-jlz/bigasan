@@ -10,7 +10,7 @@ import { colors, isIOS, radius } from '@/lib/theme';
 
 export default function Home() {
   const insets = useSafeAreaInsets();
-  const { txns, customers, summaries, rices } = useStore();
+  const { txns, customers, summaries, rices, pendingUploads } = useStore();
   const today = new Date();
 
   const stats = useMemo(() => {
@@ -68,6 +68,15 @@ export default function Home() {
           </View>
           <Ionicons name={isIOS ? 'chevron-forward' : 'arrow-forward'} size={22} color="#5A3A26" />
         </Pressable>
+
+        {pendingUploads > 0 ? (
+          <View style={[s.notice, { borderRadius: radius.card, backgroundColor: '#EEF3FA' }]}>
+            <Ionicons name="cloud-offline-outline" size={20} color="#23415F" />
+            <Text style={{ flex: 1, fontSize: 14, color: '#23415F' }}>
+              {pendingUploads} {pendingUploads === 1 ? 'change is' : 'changes are'} saved on this phone and will upload when the internet is back.
+            </Text>
+          </View>
+        ) : null}
 
         {lowStock.length > 0 ? (
           <Pressable onPress={() => router.push('/stock')} style={[s.notice, { borderRadius: radius.card }]}>
