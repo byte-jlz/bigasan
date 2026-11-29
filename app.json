@@ -1,0 +1,54 @@
+{
+  "expo": {
+    "name": "Bigasan",
+    "slug": "bigasan",
+    "scheme": "bigasan",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.bytejlz.bigasan"
+    },
+    "android": {
+      "package": "com.bytejlz.bigasan",
+      "adaptiveIcon": {
+        "backgroundColor": "#1F6B4F",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "output": "single",
+      "name": "Bigasan developer console"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-notifications",
+        {
+          "color": "#1F6B4F"
+        }
+      ],
+      "@react-native-community/datetimepicker"
+    ],
+    "experiments": {
+      "typedRoutes": false
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "cef59201-398c-40c7-bd3e-c3a3651f36b2"
+      }
+    },
+    "owner": "julzplaza9"
+  }
+}
