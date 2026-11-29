@@ -52,6 +52,14 @@
         "projectId": "cef59201-398c-40c7-bd3e-c3a3651f36b2"
       }
     },
-    "owner": "julzplaza9"
+    "owner": "julzplaza9",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/cef59201-398c-40c7-bd3e-c3a3651f36b2",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    }
   }
 }
