@@ -2,12 +2,14 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { showAlert } from '@/lib/dialog';
 import { Avatar, Button, Card, Chip, SectionLabel } from '@/components/ui';
 import { addDays, dayDate, peso, startOfDay, timeLabel } from '@/lib/format';
 import { cancelReminder, ensureNotificationPermission, reminderMoment, scheduleUtangReminder } from '@/lib/notify';
 import { useStore } from '@/lib/store';
-import { colors, isIOS, radius } from '@/lib/theme';
+import { colors, isIOS, isWeb, radius } from '@/lib/theme';
+import { toDateValue, toTimeValue, WebDateInput } from '@/components/web-date-input';
 
 const BEFORE = [
   { days: 0, label: 'On the due date' },
@@ -71,8 +73,10 @@ export default function ReminderScreen() {
       updateCustomer(c.id, {
         reminder: { dueDate: startOfDay(due).toISOString(), daysBefore, hour, minute, notificationId },
       });
-      if (!allowed) {
-        Alert.alert('Due date saved', 'Notifications are turned off for Bigasan, so you won\'t get a phone reminder. You can allow them in your phone Settings.');
+      if (isWeb) {
+        showAlert('Due date saved', 'The web app can’t send phone reminders. When the due date passes, this customer turns red as overdue in the Utang list.');
+      } else if (!allowed) {
+        showAlert('Due date saved', 'Notifications are turned off for Bigasan, so you won\'t get a phone reminder. You can allow them in your phone Settings.');
       }
       router.back();
     } finally {
@@ -108,7 +112,18 @@ export default function ReminderScreen() {
             />
           ))}
         </View>
-        {isIOS ? (
+        {isWeb ? (
+          <WebDateInput
+            type="date"
+            label="Due date"
+            value={toDateValue(due)}
+            min={toDateValue(today)}
+            onChange={(v) => {
+              const [y, m, d] = v.split('-').map(Number);
+              setDue(new Date(y, m - 1, d));
+            }}
+          />
+        ) : isIOS ? (
           <Card style={{ padding: 4 }}>
             <DateTimePicker
               value={due}
@@ -135,7 +150,18 @@ export default function ReminderScreen() {
             <Chip key={b.days} label={b.label} on={daysBefore === b.days} onPress={() => setDaysBefore(b.days)} />
           ))}
         </View>
-        {isIOS ? (
+        {isWeb ? (
+          <WebDateInput
+            type="time"
+            label="Reminder time"
+            value={toTimeValue(hour, minute)}
+            onChange={(v) => {
+              const [h, m] = v.split(':').map(Number);
+              setHour(h);
+              setMinute(m);
+            }}
+          />
+        ) : isIOS ? (
           <Card style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8 }}>
             <Text style={{ fontSize: 15, color: colors.ink }}>Time</Text>
             <DateTimePicker

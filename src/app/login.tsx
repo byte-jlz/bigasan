@@ -21,7 +21,7 @@ export default function Login() {
   };
 
   return (
-    <AuthScreen title="Bigasan" subtitle={web ? 'Developer console — sign in' : 'Sign in to your store'}>
+    <AuthScreen title="Bigasan" subtitle={web ? 'Sign in to your store or the developer console' : 'Sign in to your store'}>
       <AuthField label="Username" value={username} onChangeText={setUsername} autoComplete="username" textContentType="username" returnKeyType="next" />
       <AuthField
         label="Password"

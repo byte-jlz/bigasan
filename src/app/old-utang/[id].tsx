@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, ScrollView, Text } from 'react-native';
+import { ScrollView, Text } from 'react-native';
+import { showAlert } from '@/lib/dialog';
 import { Button, Field } from '@/components/ui';
 import { parseAmount } from '@/lib/format';
 import { useStore } from '@/lib/store';
@@ -17,7 +18,7 @@ export default function OldUtang() {
 
   const save = () => {
     const v = parseAmount(amount);
-    if (isNaN(v) || v <= 0) return Alert.alert('Enter an amount', 'How much does this customer already owe?');
+    if (isNaN(v) || v <= 0) return showAlert('Enter an amount', 'How much does this customer already owe?');
     addManualUtang({ customerId: c.id, amount: v, note: note || 'Old balance' });
     router.back();
   };

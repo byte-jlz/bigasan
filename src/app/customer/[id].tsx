@@ -1,7 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { showAlert } from '@/lib/dialog';
 import { Avatar, Button, Card, Empty, Field, styles as ui } from '@/components/ui';
 import { dayDate, kg, peso, pesoShort, relativeDate, timeLabel } from '@/lib/format';
 import { cancelReminder, reminderMoment } from '@/lib/notify';
@@ -32,7 +33,7 @@ export default function CustomerScreen() {
   const due = c.reminder ? new Date(c.reminder.dueDate) : undefined;
 
   const confirmDelete = (t: Txn) =>
-    Alert.alert('Delete this entry?', `${txnTitle(t)} — ${peso(t.amount)}. Use this only to fix a mistake.`, [
+    showAlert('Delete this entry?', `${txnTitle(t)} — ${peso(t.amount)}. Use this only to fix a mistake.`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: () => deleteTxn(t.id) },
     ]);
@@ -43,8 +44,8 @@ export default function CustomerScreen() {
   };
 
   const removeCustomer = () => {
-    if (c.balance > 0) return Alert.alert('Still has utang', 'You can remove a customer once their balance is fully paid.');
-    Alert.alert(`Remove ${c.name}?`, 'Their past sales stay in your daily totals.', [
+    if (c.balance > 0) return showAlert('Still has utang', 'You can remove a customer once their balance is fully paid.');
+    showAlert(`Remove ${c.name}?`, 'Their past sales stay in your daily totals.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Remove',

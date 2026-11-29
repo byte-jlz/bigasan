@@ -117,7 +117,7 @@ export const localAuth: AuthBackend = {
     u.lastSignInAt = new Date().toISOString();
     await saveUsers(users);
     await AsyncStorage.setItem(SESSION_KEY, u.id);
-    await audit(username, 'signin', Platform.OS === 'web' ? 'Developer console' : 'Bigasan app');
+    await audit(username, 'signin', Platform.OS === 'web' ? 'Web' : 'Bigasan app');
     return { ok: true, user: publicUser(u) };
   },
 

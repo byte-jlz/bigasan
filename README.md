@@ -9,6 +9,7 @@ Built with Expo (SDK 58) + React Native + Expo Router, in TypeScript.
 There are two kinds of accounts:
 
 - **Owner** – uses the phone app and can do everything: sell, utang, reminders, prices, stock.
+- **Owner on iPhone** – uses the **Bigasan web app** added to the Home Screen (iPhones can't install APK files). See `WEB_APP_SETUP.md`.
 - **Developer** – uses the **web console** (a website) and can only manage users: add users, reset passwords, disable/enable accounts, and see the **audit trail** (sign-ins, failed sign-ins, account changes). Developers can't see sales, utang or stock.
 
 The first time the app opens on a phone it asks you to create the Owner account. The first time the web console opens it asks you to create the first Developer account.
@@ -63,6 +64,10 @@ It opens in your browser (usually http://localhost:8081). Create the developer a
 ## Change the starting prices
 
 The four starting varieties (Sinandomeng, Dinorado, Jasmine, Brown rice) have placeholder cash and utang prices. Change them in the app's **Stock** tab, or edit `DEFAULT_DATA` in `src/lib/store.tsx` before first launch.
+
+## iPhone: the free web app
+
+See **WEB_APP_SETUP.md**: `npm run build:web`, drag the `dist` folder onto Netlify, then on the iPhone open the link in Safari → Share → Add to Home Screen.
 
 ## Make an installable app (optional)
 

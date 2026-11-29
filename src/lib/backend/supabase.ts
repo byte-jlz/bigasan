@@ -76,7 +76,7 @@ async function adminCall(body: Record<string, unknown>) {
   }
 }
 
-const place = () => (Platform.OS === 'web' ? 'Developer console' : 'Bigasan app');
+const place = () => (Platform.OS === 'web' ? 'Web' : 'Bigasan app');
 
 export const supabaseAuth: AuthBackend = {
   async hasUserWithRole(role) {

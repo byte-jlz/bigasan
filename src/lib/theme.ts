@@ -1,5 +1,10 @@
 import { Platform } from 'react-native';
 
+export const isWeb = Platform.OS === 'web';
+/** True on iPhones, including the web app opened in Safari on an iPhone/iPad */
+export const isIOS =
+  Platform.OS === 'ios' || (isWeb && typeof navigator !== 'undefined' && /iPhone|iPad|iPod/.test(navigator.userAgent));
+
 export const colors = {
   green: '#1F6B4F',
   greenDark: '#164D39',
@@ -17,16 +22,15 @@ export const colors = {
   subtle: '#3F4743',
   line: '#E1E5DF',
   lineSoft: '#EEF0EC',
-  bg: Platform.OS === 'ios' ? '#F6F7F4' : '#F7F9F5',
+  bg: isIOS ? '#F6F7F4' : '#F7F9F5',
   card: '#FFFFFF',
   chip: '#E3E7E1',
 };
 
 /** Corner radius differs a little per platform so each feels native. */
 export const radius = {
-  card: Platform.OS === 'ios' ? 18 : 24,
-  button: Platform.OS === 'ios' ? 14 : 24,
-  field: Platform.OS === 'ios' ? 14 : 6,
+  card: isIOS ? 18 : 24,
+  button: isIOS ? 14 : 24,
+  field: isIOS ? 14 : 6,
 };
 
-export const isIOS = Platform.OS === 'ios';

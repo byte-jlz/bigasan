@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Platform } from 'react-native';
+import { Platform } from 'react-native';
+import { showAlert } from '@/lib/dialog';
 import { AuthField, AuthScreen, ErrorText } from '@/components/auth-ui';
 import { Button } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
@@ -23,7 +24,7 @@ export default function ChangePassword() {
     // After a forced change, go to the right home for this account (store app, console, or "wrong place")
     if (forced) return router.replace('/');
     {
-      if (Platform.OS !== 'web') Alert.alert('Password changed', 'Use your new password next time you sign in.');
+      if (Platform.OS !== 'web') showAlert('Password changed', 'Use your new password next time you sign in.');
       if (router.canGoBack()) router.back();
     }
   };

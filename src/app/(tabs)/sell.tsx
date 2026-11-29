@@ -1,7 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { showAlert } from '@/lib/dialog';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Empty, Field, Segmented, SectionLabel } from '@/components/ui';
 import { kg, parseAmount, peso } from '@/lib/format';
@@ -65,11 +66,11 @@ export default function Sell() {
 
   const save = () => {
     if (!rice) return;
-    if (kilos <= 0) return Alert.alert('Enter a quantity', 'How many kilos or sacks did you sell?');
+    if (kilos <= 0) return showAlert('Enter a quantity', 'How many kilos or sacks did you sell?');
     if (paidWith === 'utang' && !customerName.trim())
-      return Alert.alert('Who owes this?', 'Type the customer name for an utang sale.');
+      return showAlert('Who owes this?', 'Type the customer name for an utang sale.');
     if (hasReceived && change < 0)
-      return Alert.alert('Kulang pa', `The customer still needs to pay ${peso(-change)}. Check the cash received.`);
+      return showAlert('Kulang pa', `The customer still needs to pay ${peso(-change)}. Check the cash received.`);
     addSale({
       riceId: rice.id,
       kg: kilos,
@@ -79,7 +80,7 @@ export default function Sell() {
       customerName: customerName.trim() || undefined,
     });
     const who = customerName.trim();
-    Alert.alert(
+    showAlert(
       paidWith === 'cash' && hasReceived ? `Sukli: ${peso(change)}` : 'Sale saved',
       `${kg(kilos)} ${rice.name} · ${peso(total)}${paidWith === 'utang' ? ` added to ${who}'s utang` : ' paid in cash'}.`,
     );

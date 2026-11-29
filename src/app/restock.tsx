@@ -1,7 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { showAlert } from '@/lib/dialog';
 import { Button, Card, Segmented, SectionLabel } from '@/components/ui';
 import { kg, parseAmount } from '@/lib/format';
 import { useStore } from '@/lib/store';
@@ -19,8 +20,8 @@ export default function Restock() {
   const kilos = isNaN(n) ? 0 : unit === 'sack' ? n * (rice?.sackKg ?? 25) : n;
 
   const save = () => {
-    if (!rice) return Alert.alert('Pick a rice', 'Choose which rice arrived.');
-    if (kilos <= 0) return Alert.alert('Enter a quantity', 'How many sacks or kilos arrived?');
+    if (!rice) return showAlert('Pick a rice', 'Choose which rice arrived.');
+    if (kilos <= 0) return showAlert('Enter a quantity', 'How many sacks or kilos arrived?');
     addStock(rice.id, kilos);
     router.back();
   };

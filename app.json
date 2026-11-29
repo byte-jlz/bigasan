@@ -24,7 +24,10 @@
     "web": {
       "favicon": "./assets/favicon.png",
       "output": "single",
-      "name": "Bigasan developer console"
+      "name": "Bigasan",
+      "shortName": "Bigasan",
+      "themeColor": "#1F6B4F",
+      "backgroundColor": "#F6F7F4"
     },
     "plugins": [
       "expo-router",

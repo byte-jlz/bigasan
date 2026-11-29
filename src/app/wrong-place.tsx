@@ -13,7 +13,7 @@ export default function WrongPlace() {
       title={dev ? 'Use the web console' : 'Use the phone app'}
       subtitle={
         dev
-          ? 'Developer accounts manage users from the Bigasan web console. The store app is for owners.'
+          ? 'Developer accounts manage users from the Bigasan web console in a browser. The store app is for owners.'
           : 'Owner accounts use the Bigasan app on your phone. This website is only for developers.'
       }
     >

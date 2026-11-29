@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, ScrollView, Text, TextInput, View } from 'react-native';
+import { ScrollView, Text, TextInput, View } from 'react-native';
+import { showAlert } from '@/lib/dialog';
 import { Avatar, Button, Card, Chip, Field, Segmented, SectionLabel } from '@/components/ui';
 import { parseAmount, peso, pesoShort } from '@/lib/format';
 import { cancelReminder } from '@/lib/notify';
@@ -22,7 +23,7 @@ export default function PaymentScreen() {
   const quick = [500, 1000].filter((n) => n < c.balance);
 
   const save = async () => {
-    if (isNaN(value) || value <= 0) return Alert.alert('Enter an amount', 'How much did they pay?');
+    if (isNaN(value) || value <= 0) return showAlert('Enter an amount', 'How much did they pay?');
     addPayment({ customerId: c.id, amount: value, paidWith: method, note });
     // Fully paid → the due-date reminder is no longer needed
     if (remaining <= 0 && c.reminder) {

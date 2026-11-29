@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { Platform } from 'react-native';
 import { auth, type Role, type User } from './backend';
 
-/** The phone app is for Owners; the website is the Developer console. */
+/** Which account the first-time setup creates here: phone → Owner, website → Developer. */
 export const PLACE_ROLE: Role = Platform.OS === 'web' ? 'developer' : 'owner';
 
 type AuthState = {

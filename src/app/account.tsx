@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { showAlert } from '@/lib/dialog';
 import { Avatar, Card } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { shortDate } from '@/lib/format';
@@ -11,7 +12,7 @@ export default function Account() {
   if (!user) return null;
 
   const confirmSignOut = () =>
-    Alert.alert('Sign out?', 'Your store records stay saved on this phone.', [
+    showAlert('Sign out?', 'Your store records stay saved in your account.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Sign out', style: 'destructive', onPress: signOut },
     ]);

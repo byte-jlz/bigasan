@@ -1,6 +1,7 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
+import { showAlert } from '@/lib/dialog';
 import { Button, Field } from '@/components/ui';
 import { parseAmount } from '@/lib/format';
 import { newId, useStore } from '@/lib/store';
@@ -22,18 +23,18 @@ export default function RiceEditor() {
     const utangRaw = parseAmount(utangPrice);
     const sk = parseAmount(sack);
     const st = Number(stock.replace(/[^0-9.-]/g, ''));
-    if (!name.trim()) return Alert.alert('Name needed', 'Type the rice variety name.');
-    if (isNaN(cash) || cash <= 0) return Alert.alert('Cash price needed', 'Enter the price per kilo when paid in cash.');
+    if (!name.trim()) return showAlert('Name needed', 'Type the rice variety name.');
+    if (isNaN(cash) || cash <= 0) return showAlert('Cash price needed', 'Enter the price per kilo when paid in cash.');
     // Left blank → utang uses the cash price
     const utang = isNaN(utangRaw) || utangRaw <= 0 ? cash : utangRaw;
-    if (isNaN(sk) || sk <= 0) return Alert.alert('Sack size needed', 'How many kilos are in one sack?');
+    if (isNaN(sk) || sk <= 0) return showAlert('Sack size needed', 'How many kilos are in one sack?');
     saveRice({ id: existing?.id ?? newId(), name: name.trim(), cashPrice: cash, utangPrice: utang, stockKg: isNaN(st) ? 0 : st, sackKg: sk });
     router.back();
   };
 
   const remove = () => {
     if (!existing) return;
-    Alert.alert(`Remove ${existing.name}?`, 'Past sales stay in your records.', [
+    showAlert(`Remove ${existing.name}?`, 'Past sales stay in your records.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Remove',

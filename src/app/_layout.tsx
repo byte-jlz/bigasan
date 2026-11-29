@@ -1,7 +1,7 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, Platform, View } from 'react-native';
-import { AuthProvider, PLACE_ROLE, useAuth } from '@/lib/auth';
+import { AuthProvider, useAuth } from '@/lib/auth';
 import { StoreProvider } from '@/lib/store';
 import { colors } from '@/lib/theme';
 import '@/lib/notify';
@@ -20,9 +20,11 @@ function RootStack() {
   const signedIn = !!user;
   const mustChange = !!user?.mustChangePassword;
   const ok = signedIn && !mustChange;
-  const isOwnerApp = ok && user!.role === 'owner' && PLACE_ROLE === 'owner';
-  const isDevConsole = ok && user!.role === 'developer' && PLACE_ROLE === 'developer';
-  const wrongPlace = ok && user!.role !== PLACE_ROLE;
+  const web = Platform.OS === 'web';
+  // Owners: phone app, or the web app (for iPhones). Developers: web console only.
+  const isOwnerApp = ok && user!.role === 'owner';
+  const isDevConsole = ok && user!.role === 'developer' && web;
+  const wrongPlace = ok && user!.role === 'developer' && !web;
 
   return (
     <Stack
@@ -42,7 +44,7 @@ function RootStack() {
         <Stack.Screen name="login" options={{ headerShown: false }} />
       </Stack.Protected>
 
-      {/* Owner: the store app (phone) */}
+      {/* Owner: the store app (phone app, or web app on iPhone) */}
       <Stack.Protected guard={isOwnerApp}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'Back' }} />
         <Stack.Screen name="customer/[id]" options={{ title: '' }} />
@@ -54,7 +56,7 @@ function RootStack() {
         <Stack.Screen name="account" options={{ title: Platform.OS === 'ios' ? '' : 'Account' }} />
       </Stack.Protected>
 
-      {/* Developer: users + audit trail (web) */}
+      {/* Developer: users + audit trail (web console) */}
       <Stack.Protected guard={isDevConsole}>
         <Stack.Screen name="console" options={{ headerShown: false, title: 'Bigasan developer console' }} />
       </Stack.Protected>
