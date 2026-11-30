@@ -3,6 +3,17 @@
     "appVersionSource": "remote"
   },
   "build": {
+    "apk": {
+      "distribution": "internal",
+      "channel": "apk",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_SUPABASE_URL": "https://nzotglaruzpqppprfobt.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_Ti8hJoweEF0N95THWVlNZg_iiE7vQCE"
+      }
+    },
     "preview": {
       "distribution": "internal",
       "android": {

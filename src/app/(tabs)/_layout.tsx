@@ -53,6 +53,10 @@ export default function TabsLayout() {
         name="stock"
         options={{ title: 'Stock', tabBarIcon: ({ focused, color }) => <TabIcon name="cube" focused={focused} color={color} /> }}
       />
+      <Tabs.Screen
+        name="reports"
+        options={{ title: 'Reports', tabBarIcon: ({ focused, color }) => <TabIcon name="stats-chart" focused={focused} color={color} /> }}
+      />
     </Tabs>
   );
 }
