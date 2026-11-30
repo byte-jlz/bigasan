@@ -78,4 +78,9 @@ export interface StoreBackend {
   subscribe(onRow: <T extends TableName>(table: T, row: RowOf<T>) => void, onReconnect: () => void): () => void;
   /** Changes saved on this device that haven't reached the database yet */
   pendingCount(): Promise<number>;
+  /** Called when the database refuses a saved change (Supabase only). Returns an unsubscribe. */
+  onRefused?(cb: (r: RefusedWrite) => void): () => void;
 }
+
+/** A change the database would not accept (e.g. not allowed, or a missing table). */
+export type RefusedWrite = { table: TableName; row: RowOf<TableName>; message: string };

@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { store } from './backend';
+import { showAlert } from './dialog';
 import { startOfDay } from './format';
 import {
   emptyTables,
@@ -67,6 +68,8 @@ type Store = {
 };
 
 const Ctx = createContext<Store | null>(null);
+
+const WHAT: Record<TableName, string> = { rices: 'rice variety', customers: 'customer', txns: 'sale or payment', moves: 'stock change' };
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const nowISO = () => new Date().toISOString();
 
@@ -81,6 +84,10 @@ export function StoreProvider({ children, enabled = true }: { children: React.Re
   const loaded = useRef(false);
   const tablesRef = useRef(tables);
   tablesRef.current = tables;
+  // Rows saved here while a reload is running; put back on top of what the reload returns,
+  // otherwise a just-added rice could vanish until the next refresh.
+  const recent = useRef<{ seq: number; table: TableName; row: RowOf<TableName> }[]>([]);
+  const seq = useRef(0);
 
   const refreshPending = useCallback(() => {
     store.pendingCount().then(setPending).catch(() => {});
@@ -88,8 +95,12 @@ export function StoreProvider({ children, enabled = true }: { children: React.Re
 
   // Load everything from the database (or this device when offline)
   const reload = useCallback(async () => {
+    const startSeq = seq.current;
     try {
-      const t = await store.load();
+      let t = await store.load();
+      const since = recent.current.filter((r) => r.seq >= startSeq);
+      for (const r of since) t = { ...t, [r.table]: upsertRow(t[r.table] as RowOf<TableName>[], r.row) };
+      recent.current = recent.current.filter((r) => r.seq >= seq.current - 200);
       setTables(t);
       loaded.current = true;
     } catch {
@@ -115,11 +126,21 @@ export function StoreProvider({ children, enabled = true }: { children: React.Re
       () => reload(),
     );
 
+    // The database refused a change: say so instead of letting it silently disappear
+    let lastAlert = 0;
+    const offRefused = store.onRefused?.((r) => {
+      reload();
+      if (Date.now() - lastAlert < 3000) return; // one message for a batch of refused changes
+      lastAlert = Date.now();
+      showAlert(`Could not save this ${WHAT[r.table]}`, `The database refused it: ${r.message}\n\nAsk your developer to check the account and database setup.`);
+    });
+
     // Safety net: refresh when the app comes back to the screen, and every minute
     const appState = AppState.addEventListener('change', (s) => s === 'active' && reload());
     const timer = setInterval(reload, 60_000);
     return () => {
       unsubscribe();
+      offRefused?.();
       appState.remove();
       clearInterval(timer);
     };
@@ -135,9 +156,10 @@ export function StoreProvider({ children, enabled = true }: { children: React.Re
   const commit = useCallback(
     <T extends TableName>(table: T, row: RowOf<T>) => {
       setTables((t) => ({ ...t, [table]: upsertRow(t[table] as RowOf<T>[], row) }));
+      recent.current.push({ seq: seq.current++, table, row });
       store
         .write(table, row)
-        .catch(() => {})
+        .catch((e) => showAlert(`Could not save this ${WHAT[table]}`, e instanceof Error ? e.message : String(e)))
         .finally(() => setTimeout(refreshPending, 1500));
     },
     [refreshPending],

@@ -3,7 +3,7 @@ import { createClient, FunctionsHttpError } from '@supabase/supabase-js';
 import { Platform } from 'react-native';
 import { defaultRices, emptyTables, tablesFromLegacy, upsertRow, type RowOf, type TableName, type Tables } from '../model';
 import { deviceLabel, LEGACY_STORE_KEY, readLocalTables, TABLES_KEY } from './local';
-import type { AuditEvent, AuthBackend, Role, StoreBackend, User } from './types';
+import type { AuditEvent, AuthBackend, RefusedWrite, Role, StoreBackend, User } from './types';
 
 /**
  * Supabase backend: accounts, audit trail and shop records live in your Supabase project,
@@ -221,25 +221,57 @@ async function readQueue(): Promise<QueueItem[]> {
   }
 }
 
+/**
+ * Every read-change-write of the queue runs one at a time through this lock.
+ * Without it, two saves in a row (e.g. a new rice plus its starting stock) both read the
+ * same queue and the second one overwrote the first, so the new rice was never uploaded.
+ */
+let queueLock: Promise<unknown> = Promise.resolve();
+function withQueueLock<T>(fn: () => Promise<T>): Promise<T> {
+  const run = queueLock.then(fn, fn);
+  queueLock = run.catch(() => {});
+  return run;
+}
+
+/** Told when the database refuses a change, so the app can say it wasn't saved. */
+const refusedListeners = new Set<(r: RefusedWrite) => void>();
+
 let flushing: Promise<void> | null = null;
+let flushAgain = false;
 
 /** Send waiting changes to Supabase, oldest first. Stops at the first failure (e.g. offline). */
-function flushQueue(): Promise<void> {
-  if (flushing) return flushing;
-  flushing = (async () => {
-    let queue = await readQueue();
-    while (queue.length) {
-      const item = queue[0];
-      const { error } = await supabase.from(DB_TABLE[item.table]).upsert(toDb(item.table, item.row));
-      // No error code = couldn't reach the server → try again later.
-      // An error code = the database refused this row (it will never succeed) → skip it so others still upload.
-      if (error && !error.code) break;
-      if (error) console.warn('Bigasan: a change was refused by the database and skipped', item.table, error.message);
-      // Re-read in case new changes were queued meanwhile, then drop the one just sent
-      const latest = await readQueue();
-      queue = latest.filter((q, i) => !(i === 0 && q.row.id === item.row.id && q.table === item.table));
-      await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
+async function sendQueued() {
+  for (;;) {
+    const item = (await withQueueLock(readQueue))[0];
+    if (!item) return;
+    const { error } = await supabase.from(DB_TABLE[item.table]).upsert(toDb(item.table, item.row));
+    // No error code = couldn't reach the server → try again later.
+    // An error code = the database refused this row (it will never succeed) → skip it so others still upload.
+    if (error && !error.code) return;
+    if (error) {
+      console.warn('Bigasan: a change was refused by the database and skipped', item.table, error.message);
+      refusedListeners.forEach((cb) => cb({ table: item.table, row: item.row, message: error.message }));
     }
+    // Drop the one just sent (new changes are only ever added at the end)
+    await withQueueLock(async () => {
+      const queue = await readQueue();
+      if (queue[0] && queue[0].table === item.table && queue[0].row.id === item.row.id) queue.shift();
+      await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
+    });
+  }
+}
+
+function flushQueue(): Promise<void> {
+  if (flushing) {
+    // A flush is already running; make sure it looks again for anything added meanwhile
+    flushAgain = true;
+    return flushing;
+  }
+  flushing = (async () => {
+    do {
+      flushAgain = false;
+      await sendQueued();
+    } while (flushAgain);
   })().finally(() => {
     flushing = null;
   });
@@ -274,7 +306,7 @@ async function migrateLegacy(): Promise<Tables> {
   }
   const tables = legacy ?? { ...emptyTables(), rices: defaultRices() };
   const items: QueueItem[] = (Object.keys(DB_TABLE) as TableName[]).flatMap((n) => (tables[n] as RowOf<TableName>[]).map((row) => ({ table: n, row })));
-  await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify([...(await readQueue()), ...items]));
+  await withQueueLock(async () => AsyncStorage.setItem(QUEUE_KEY, JSON.stringify([...(await readQueue()), ...items])));
   await flushQueue();
   return tables;
 }
@@ -282,8 +314,12 @@ async function migrateLegacy(): Promise<Tables> {
 export const supabaseStore: StoreBackend = {
   async load() {
     await flushQueue();
-    const remote = await fetchAll();
-    const queue = await readQueue();
+    // Hold the queue while fetching, so a change can't be sent and dropped from the queue
+    // in between (it would then be in neither the fetched rows nor the queue)
+    const { remote, queue } = await withQueueLock(async () => {
+      const r = await fetchAll();
+      return { remote: r, queue: await readQueue() };
+    });
     if (remote) {
       const isEmpty = !remote.rices.length && !remote.customers.length && !remote.txns.length && !remote.moves.length;
       if (isEmpty && !queue.length) return migrateLegacy();
@@ -296,10 +332,19 @@ export const supabaseStore: StoreBackend = {
   },
 
   async write(table, row) {
-    const queue = await readQueue();
-    queue.push({ table, row });
-    await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
+    await withQueueLock(async () => {
+      const queue = await readQueue();
+      queue.push({ table, row });
+      await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
+    });
     flushQueue().catch(() => {});
+  },
+
+  onRefused(cb) {
+    refusedListeners.add(cb);
+    return () => {
+      refusedListeners.delete(cb);
+    };
   },
 
   async cache(tables) {
